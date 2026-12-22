@@ -10,6 +10,27 @@
     <script>
       try { var t = localStorage.getItem('sdk-theme'); document.documentElement.dataset.theme = t || 'dark'; } catch (e) {}
     </script>
+    <!-- anonymous visit counter (GoatCounter, no cookies); live site only -->
+    <script>
+      (function () {
+        if (location.hostname !== 'gowshanker.github.io') return;
+        window.goatcounter = { no_onload: true };
+        var s = document.createElement('script');
+        s.async = true; s.src = 'https://gc.zgo.at/count.js';
+        s.dataset.goatcounter = 'https://gowshanker.goatcounter.com/count';
+        document.head.appendChild(s);
+        var last = '';
+        function hit(tries) {
+          var gc = window.goatcounter;
+          if (!gc || !gc.count) { if ((tries || 0) < 20) setTimeout(function () { hit((tries || 0) + 1); }, 500); return; }
+          var path = location.pathname + (location.hash.split('?')[0] || '');
+          if (path === last) return; last = path;
+          gc.count({ path: path });
+        }
+        window.addEventListener('load', function () { hit(0); });
+        window.addEventListener('hashchange', function () { hit(0); });
+      })();
+    </script>
     <script type="module" crossorigin src="./assets/index-CHPstl8-.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-CzOVbnLZ.css">
   </head>
