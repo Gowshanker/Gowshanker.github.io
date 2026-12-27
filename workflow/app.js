@@ -7,8 +7,8 @@ const vp = $('#vp'), world = $('#world'), linesEl = $('#lines'), insp = $('#insp
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const clone = o => JSON.parse(JSON.stringify(o));
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
-const TONES = ['', '#ffffff', '#ffe08a', '#ffc2a8', '#f7b6cf', '#cfc4f5', '#b3daf5', '#a9e2cf', '#d3e8a0', '#d9dedb'];
-const INKS = ['#17332a', '#0f6b4c', '#d9483b', '#f4b81c', '#2f77c9', '#8a55c4', '#e06aa0', '#8b9b93'];
+const TONES = ['', '#ffffff', '#ffe08a', '#ffc2a8', '#f7b6cf', '#cfc4f5', '#b3daf5', '#a9e2cf', '#d3e8a0', '#e0e0e0'];
+const INKS = ['#141414', '#7d7d7d', '#d9483b', '#f4b81c', '#2f77c9', '#8a55c4', '#e06aa0', '#1f9a68'];
 
 /* ---------- tiny DOM helper ---------- */
 function h(tag, props, ...kids) {
@@ -100,7 +100,7 @@ const maxZ = () => Math.max(0, ...all().filter(i => i.board === cur).map(i => i.
 const W = { note: 260, doc: 260, board: 130, column: 290, todo: 280, image: 320, video: 420, audio: 340, link: 300, table: 460, map: 400, swatch: 150, comment: 270, file: 290, drawing: 200 };
 function make(type, x, y, data) {
   const i = { id: uid(), type, board: cur, x: Math.round(x), y: Math.round(y), w: W[type] || 200, z: maxZ() + 1, made: Date.now(), ...data };
-  if (type === 'board' && !i.ref) { const b = uid(); S.boards[b] = { id: b, name: 'New board', color: INKS[1 + Math.floor(Math.random() * 6)] }; i.ref = b; }
+  if (type === 'board' && !i.ref) { const b = uid(); S.boards[b] = { id: b, name: 'New board' }; i.ref = b; }
   if (type === 'column') { i.title ??= 'New column'; }
   if (type === 'todo') { i.title ??= ''; i.tasks ??= [{ id: uid(), t: '' }]; }
   if (type === 'table') { i.cells ??= Array.from({ length: 4 }, () => ['', '', '']); }
@@ -318,11 +318,11 @@ function motif(id) {
     d += t ? `M${X + q} ${Y}A${q} ${q} 0 0 1 ${X} ${Y + q}M${X + u} ${Y + q}A${q} ${q} 0 0 0 ${X + q} ${Y + u}` : `M${X + q} ${Y}A${q} ${q} 0 0 0 ${X + u} ${Y + q}M${X} ${Y + q}A${q} ${q} 0 0 1 ${X + q} ${Y + u}`;
     if (x && y) dots.push([X, Y]);
   }
-  const g = svg('svg', { viewBox: '-3 -3 54 54', 'aria-hidden': 'true' }); g.append(svg('path', { d, fill: 'none', stroke: '#fff', 'stroke-width': 2.6, 'stroke-linecap': 'round' }), ...dots.map(([x, y]) => svg('circle', { cx: x, cy: y, r: 1.7, fill: '#fff' }))); return g;
+  const g = svg('svg', { viewBox: '-3 -3 54 54', 'aria-hidden': 'true' }); g.append(svg('path', { d, fill: 'none', stroke: 'currentColor', 'stroke-width': 2.6, 'stroke-linecap': 'round' }), ...dots.map(([x, y]) => svg('circle', { cx: x, cy: y, r: 1.7, fill: 'currentColor' }))); return g;
 }
 const count = b => { const k = onBoard(b).filter(i => i.type !== 'line').length; return k === 1 ? '1 card' : k + ' cards'; };
 const size = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
-const tile = b => h('div', { class: 'tile', style: { background: color(b.color) || INKS[1] } }, motif(b.id));
+const tile = b => h('div', { class: 'tile', style: color(b.color) && { background: b.color, color: '#fff' } }, motif(b.id));
 
 /* ---------- card contents ---------- */
 const caption = i => (i.cap || sel.has(i.id)) && h('div', { class: 'cap' }, ed(i.cap, v => i.cap = v, 'Add a caption'));
@@ -562,7 +562,7 @@ function chrome() {
   const c = h('div', { id: 'crumb' }), p = path(cur), shown = p.length > 4 ? [p[0], ...p.slice(-2)] : p;
   shown.forEach((b, n) => { if (n) c.append(h('i', {}, '/')); c.append(h('button', { title: b === cur && b !== 'home' ? 'Rename' : S.boards[b].name, onclick: () => b === cur ? b !== 'home' && renameBoard(b) : open(b) }, S.boards[b].name)); });
   const un = all().filter(i => i.board === cur && i.unsorted && !i.deleted).length;
-  $('#top').replaceChildren(h('button', { id: 'logo', 'aria-label': 'Home board', onclick: () => open('home') }, h('img', { src: 'icon.svg', alt: '', width: '30', height: '30', style: { display: 'block' } })), c,
+  $('#top').replaceChildren(h('button', { id: 'logo', 'aria-label': 'Home board', onclick: () => open('home') }, h('img', { src: 'icon.svg?2', alt: '', width: '30', height: '30', style: { display: 'block' } })), c,
     btn('undo', 'Undo', () => step(undo, redo), 'opt'), btn('redo', 'Redo', () => step(redo, undo), 'opt'), btn('search', 'Search', searchBox), h('button', { class: 'opt', onclick: () => { S.tray = !S.tray; save(); render(); } }, 'Unsorted ' + un), h('button', { class: 'opt', onclick: present }, 'Present'), h('button', { class: 'pri', onclick: e => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 6, exportMenu()); } }, 'Export'), btn('more', 'Menu', e => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right - 220, r.bottom + 6, mainMenu()); }));
 }
 function renameBoard(b) { const n = prompt('Board name', S.boards[b].name); if (n?.trim()) { S.boards[b].name = n.trim(); document.title = n + ' · ' + APP; commit(); } }
@@ -697,7 +697,7 @@ function inspect() {
     const L = [...sel].map(by).filter(Boolean), i = L[0], one = L.length === 1; if (!i) { insp.hidden = true; return; } const each = f => { L.forEach(f); commit(); };
     if (L.every(x => x.type === 'line')) { dots(INKS, i.color, c => each(l => l.color = c)); [1.5, 2.5, 5].forEach((w, n) => B(['Thin', 'Medium', 'Thick'][n], () => each(l => l.wt = w))); B(i.dash ? 'Solid' : 'Dashed', () => each(l => l.dash = !i.dash)); B('Start arrow', () => each(l => l.start = !i.start)); B('End arrow', () => each(l => l.end = i.end === false)); if (l_free(i)) B(i.direct ? 'Go around cards' : 'Straight', () => each(l => { l.direct = !i.direct; l.bx = l.by = 0; })); else B('Reset curve', () => each(l => { l.bx = l.by = 0; })); if (one) B('Label', () => lineText(i)); }
     else {
-      if (one && i.type === 'board') dots(INKS.slice(1), S.boards[i.ref]?.color, c => { S.boards[i.ref].color = c; commit(); }); else if (L.some(x => ['note', 'todo', 'doc', 'column', 'table', 'link', 'file'].includes(x.type))) dots(TONES, i.tone || '', c => each(x => x.tone = c));
+      if (one && i.type === 'board') dots(['', ...INKS.slice(1)], S.boards[i.ref]?.color || '', c => { S.boards[i.ref].color = c; commit(); }); else if (L.some(x => ['note', 'todo', 'doc', 'column', 'table', 'link', 'file'].includes(x.type))) dots(TONES, i.tone || '', c => each(x => x.tone = c));
       if (one) { if (i.type === 'board') { B('Open', () => open(i.ref)); B('Open in new tab', () => openTab(i.ref)); } if (i.type === 'image') { B('Edit image', () => openImage(i)); } if (i.type === 'doc') { B('Open', () => openDoc(i)); B(i.preview === false ? 'Show preview' : 'Hide preview', () => { i.preview = i.preview === false; commit(); }); }
         if ((i.type === 'video' || i.type === 'audio') && i.file) { B(i.loop ? 'Loop: on' : 'Loop: off', () => { i.loop = !i.loop; commit(); }); if (i.type === 'video') B(i.auto ? 'Autoplay: on' : 'Autoplay: off', () => { i.auto = !i.auto; commit(); }); }
         if (i.type === 'link' && i.url) { if (embedFor(i.url)) B(i.embed === false ? 'Show preview' : 'Hide preview', () => { i.embed = i.embed === false; commit(); }); B('Change link', () => { const u = safeURL(prompt('Link', i.url) || ''); if (u) { i.url = u; commit(); } }); } if (i.type === 'map' && i.q) B('Change place', () => { i.q = ''; commit(); });
@@ -844,12 +844,12 @@ function saveTpl() { addTpl(cur); commit(); }
 const t_ = (id, type, x, y, o) => ({ id, type, board: '_', x, y, w: W[type], z: 1, ...o }), cols = (...n) => n.flatMap(([t, ...c], k) => [t_('c' + k, 'column', k * 310, 0, { title: t }), ...c.map((q, j) => t_(`k${k}${j}`, 'note', 0, 0, { html: q, col: 'c' + k, ord: j }))]);
 const todo_ = (id, x, y, title, ...a) => t_(id, 'todo', x, y, { title, tasks: a.map((t, n) => ({ id: id + n, t })) });
 const TPL = [
-  ['Project plan', 'Goal, tasks by stage and a budget', () => [t_('g', 'note', 0, 0, { w: 400, html: '<h1>Project name</h1><div>What will be different when this is finished?</div>', tone: '#ffe08a' }), todo_('a', 0, 190, 'To start', 'First task', 'Second task'), todo_('b', 300, 190, 'In progress', 'Task being worked on'), todo_('d', 600, 190, 'Finished', 'Completed task'), t_('t', 'table', 0, 400, { title: 'Budget', head: true, w: 560, cells: [['Item', 'Quantity', 'Cost', 'Total'], ['Design', '1', '500', '=B2*C2'], ['Print', '4', '75', '=B3*C3'], ['', '', 'Total', '=SUM(D2:D3)']] })]],
+  ['Project plan', 'Goal, tasks by stage and a budget', () => [t_('g', 'note', 0, 0, { w: 400, html: '<h1>Project name</h1><div>What will be different when this is finished?</div>', tone: '#e0e0e0' }), todo_('a', 0, 190, 'To start', 'First task', 'Second task'), todo_('b', 300, 190, 'In progress', 'Task being worked on'), todo_('d', 600, 190, 'Finished', 'Completed task'), t_('t', 'table', 0, 400, { title: 'Budget', head: true, w: 560, cells: [['Item', 'Quantity', 'Cost', 'Total'], ['Design', '1', '500', '=B2*C2'], ['Print', '4', '75', '=B3*C3'], ['', '', 'Total', '=SUM(D2:D3)']] })]],
   ['Moodboard', 'Direction, palette and space for images', () => [t_('g', 'note', 0, 0, { html: '<h1>Mood</h1><div>Three words that describe the feeling.</div>' }), ...['#0f6b4c', '#f4b81c', '#ffc2a8', '#2f77c9'].map((c, n) => t_('s' + n, 'swatch', 290 + n * 165, 0, { color: c })), t_('i', 'column', 0, 230, { title: 'Images' }), t_('y', 'column', 310, 230, { title: 'Type' }), t_('x', 'column', 620, 230, { title: 'Texture and material' })]],
   ['Storyboard', 'Six shots with action, sound and time', () => [...Array(6)].map((_, n) => t_('s' + n, 'note', n % 3 * 310, Math.floor(n / 3) * 300, { w: 290, h: 270, html: `<h2>Shot ${n + 1}</h2><div><b>Picture:</b> </div><div><b>Action:</b> </div><div><b>Sound:</b> </div><div><b>Seconds:</b> </div>` })).concat([0, 1, 3, 4].map(n => t_('l' + n, 'line', 0, 0, { a: { id: 's' + n }, b: { id: 's' + (n + 1) } })))],
   ['Weekly planner', 'One list for each day', () => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Weekend'].map((d, n) => todo_('d' + n, n % 3 * 300, Math.floor(n / 3) * 220, d, '', ''))],
   ['Creative brief', 'Audience, message, deliverables', () => cols(['The problem', 'What isn’t working today?'], ['Audience', 'Who is this for, and what do they care about?'], ['Message', 'The one thing people should remember.'], ['Deliverables', 'Formats and sizes', 'Deadline'])],
-  ['Brainstorm', 'A central idea with branches', () => [t_('m', 'note', 360, 200, { html: '<h2>Main idea</h2>', tone: '#ffe08a' }), ...[[0, 0], [720, 0], [0, 400], [720, 400]].flatMap(([x, y], n) => [t_('b' + n, 'note', x, y, { html: 'Branch ' + (n + 1) }), t_('l' + n, 'line', 0, 0, { a: { id: 'm' }, b: { id: 'b' + n } })])]]
+  ['Brainstorm', 'A central idea with branches', () => [t_('m', 'note', 360, 200, { html: '<h2>Main idea</h2>', tone: '#e0e0e0' }), ...[[0, 0], [720, 0], [0, 400], [720, 400]].flatMap(([x, y], n) => [t_('b' + n, 'note', x, y, { html: 'Branch ' + (n + 1) }), t_('l' + n, 'line', 0, 0, { a: { id: 'm' }, b: { id: 'b' + n } })])]]
 ];
 const tplPack = f => { const items = f(); return { items, boards: {}, roots: items.map(i => i.id) }; };
 function templatesBox() {
@@ -914,14 +914,15 @@ const mainMenu = () => [['Undo', () => step(undo, redo), '⌘Z'], ['Redo', () =>
 /* ---------- start ---------- */
 function seed() {
   S = { boards: { home: { id: 'home', name: 'Home' } }, items: {}, labels: {}, templates: [], views: {}, recent: [], me: '' }; cur = 'home';
-  const n = make('note', 40, 60, { w: 340, tone: '#ffe08a', html: `<h1>Welcome to Workflow</h1><div>Double-click anywhere to write. Drag tools up from the bar below, or drop images, videos and files straight onto the board.</div>` });
-  const c = make('column', 440, 60, { title: 'Try these' }); [['Drag the yellow dot on a selected card to connect it to another.'], ['Drop a card on a board to put it inside.'], ['Press / to see every shortcut.']].forEach(([t], k) => make('note', 0, 0, { html: t, col: c.id, ord: k }));
-  const b = make('board', 790, 70); Object.assign(S.boards[b.ref], { name: 'My first board', color: INKS[1] }); make('line', 0, 0, { a: { id: n.id }, b: { id: c.id }, color: INKS[1] });
+  const n = make('note', 40, 60, { w: 340, tone: '#e0e0e0', html: `<h1>Welcome to Workflow</h1><div>Double-click anywhere to write. Drag tools up from the bar below, or drop images, videos and files straight onto the board.</div>` });
+  const c = make('column', 440, 60, { title: 'Try these' }); [['Drag the round dot on a selected card’s top corner to connect it to another.'], ['Drop a card on a board to put it inside.'], ['Press / to see every shortcut.']].forEach(([t], k) => make('note', 0, 0, { html: t, col: c.id, ord: k }));
+  const b = make('board', 790, 70); Object.assign(S.boards[b.ref], { name: 'My first board' }); make('line', 0, 0, { a: { id: n.id }, b: { id: c.id } });
   make('todo', 40, 300, { w: 340, title: 'Getting started', tasks: ['Open “My first board”', 'Try a template', 'Back up from the ⋯ menu'].map(t => ({ id: uid(), t })) });
 }
 async function start() {
   await openDB(); S = await rq(store('kv').get('state')); if (!S) seed();
   for (const i of all()) if (i.deleted && Date.now() - i.deleted > 90 * 864e5) purge(i);
+  if (!S.mono) { S.mono = true; const was = '#0f6b4c'; for (const b of Object.values(S.boards)) if (b.color === was) delete b.color; for (const i of all()) if (i.type === 'line' && i.color === was) delete i.color; for (const i of all()) if (i.html === 'Drag the yellow dot on a selected card to connect it to another.') i.html = i.html.replace('yellow', 'round'); }
   const used = await loadFiles(); for (const k of await rq(store('files').getAllKeys())) if (!used.has(k) && Date.now() - parseInt(k.slice(0, -6), 36) > 864e5) store('files', 'readwrite').delete(k);
   document.documentElement.dataset.theme = S.dark ? 'dark' : 'light'; snap = core(); buildDock(); cur = 'home';
   S.tabs = (S.tabs || []).filter(t => liveBoard(t.b)); const want = location.hash.slice(1), last = S.tabs.find(t => t.id === S.tab), hit = want && liveBoard(want) ? (last?.b === want ? last : S.tabs.find(t => t.b === want)) || { id: uid(), b: want } : last || S.tabs[0];
