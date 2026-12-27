@@ -211,7 +211,9 @@ function activate(e, x, y) {
   s.removeAllRanges(); s.addRange(r);
   const put = () => { if (!e.textContent && !e.querySelector('li')) e.innerHTML = ''; o.set(o.rich ? clean(e.innerHTML) : e.innerText.replace(/\n$/, '')); save(); };
   e.oninput = put;
-  e.onpaste = v => { if (v.clipboardData.files.length && !v.clipboardData.getData('text/plain')) return; v.preventDefault(); v.stopPropagation(); const html = v.clipboardData.getData('text/html'); if (o.rich && html) document.execCommand('insertHTML', false, clean(html)); else document.execCommand('insertText', false, v.clipboardData.getData('text/plain')); };
+  e.onpaste = v => { if (v.clipboardData.files.length && !v.clipboardData.getData('text/plain')) return; v.preventDefault(); v.stopPropagation(); const one = v.clipboardData.getData('text/plain').trim(), old = by(e.closest('.card')?.dataset.id);
+    if (old?.type === 'note' && !old.sync && !e.textContent.trim() && /^https?:\/\/\S+$/i.test(one) && embedFor(one)) { const at = { x: old.x, y: old.y }, { col, ord } = old; e.onblur = null; e.blur(); delete S.items[old.id]; addText(one, at).then(() => { const k = by([...sel][0]); if (col && k) { k.col = col; k.ord = ord; commit(); } }); return; }
+    const html = v.clipboardData.getData('text/html'); if (o.rich && html) document.execCommand('insertHTML', false, clean(html)); else document.execCommand('insertText', false, v.clipboardData.getData('text/plain')); };
   e.onkeydown = v => { v.stopPropagation(); keyEdit(v, e, o); };
   e.onblur = () => { put(); e.contentEditable = 'false'; e.removeAttribute('contenteditable'); e.onblur = null; o.done?.(); setTimeout(() => { commit(); inspect(); }); };
   inspect();
@@ -251,15 +253,23 @@ const fmtBar = () => FMT.map(([k, t, l]) => h('button', { type: 'button', title:
 /* ---------- embeds ---------- */
 function embedFor(u) {
   let x; try { x = new URL(u); } catch { return null; } const H = x.hostname.replace(/^www\./, ''), p = x.pathname; let m;
-  if (H === 'youtu.be' || /(^|\.)youtube\.com$/.test(H)) { const id = H === 'youtu.be' ? p.slice(1) : x.searchParams.get('v') || (m = p.match(/^\/(?:shorts|embed|live)\/([\w-]+)/)) && m[1]; if (id && /^[\w-]+$/.test(id)) return { src: 'https://www.youtube-nocookie.com/embed/' + id, r: 9 / 16 }; }
+  if (H === 'youtu.be' || /(^|\.)youtube\.com$/.test(H)) { const id = H === 'youtu.be' ? p.slice(1) : x.searchParams.get('v') || (m = p.match(/^\/(?:shorts|embed|live)\/([\w-]+)/)) && m[1]; if (id && /^[\w-]+$/.test(id)) return { src: 'https://www.youtube-nocookie.com/embed/' + id, r: /^\/shorts\//.test(p) ? 16 / 9 : 9 / 16 }; }
   if (/vimeo\.com$/.test(H) && (m = p.match(/(\d{5,})/))) return { src: 'https://player.vimeo.com/video/' + m[1], r: 9 / 16 };
   if (H === 'open.spotify.com' && (m = p.match(/(track|album|playlist|episode|show|artist)\/(\w+)/))) return { src: `https://open.spotify.com/embed/${m[1]}/${m[2]}`, h: 152 };
   if (H === 'soundcloud.com') return { src: 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(u), h: 166 };
   if (H === 'music.apple.com') return { src: 'https://embed.music.apple.com' + p + x.search, h: 175 };
+  if (H === 'instagram.com' && (m = p.match(/\/(p|reel|reels|tv)\/([\w-]+)/))) return { src: `https://www.instagram.com/${m[1] === 'reels' ? 'reel' : m[1]}/${m[2]}/embed/`, h: 560, w: 340, name: m[1][0] === 'r' ? 'Instagram reel' : 'Instagram post' };
   if (/pinterest\./.test(H) && (m = p.match(/pin\/(?:.*--)?(\d+)/))) return { src: 'https://assets.pinterest.com/ext/embed.html?id=' + m[1], h: 480 };
   if (H === 'figma.com' && /^\/(file|design|proto|board|slides|deck)\//.test(p)) return { src: 'https://www.figma.com/embed?embed_host=workflow&url=' + encodeURIComponent(u), r: .7 };
   return null;
 }
+const linkName = u => embedFor(u)?.name || new URL(u).hostname.replace(/^www\./, '');
+function fitCard(i) { const e = embedFor(i.url); if (e?.w) i.w = Math.max(i.w, e.w); else if (e?.r > 1) i.w = 300; }
+// Instagram's embed reports its real height once loaded
+addEventListener('message', e => {
+  if (e.origin !== 'https://www.instagram.com') return; let d = e.data; try { if (typeof d === 'string') d = JSON.parse(d); } catch { return; }
+  const n = d?.type === 'MEASURE' && +d.details?.height, f = n > 120 && n < 2000 && [...document.querySelectorAll('#world iframe')].find(f => f.contentWindow === e.source); if (f) f.parentNode.style.height = Math.ceil(n) + 'px';
+});
 function mapSrc(q) {
   q = q.trim(); let m;
   if (/^https?:/i.test(q)) { if ((m = q.match(/\/place\/([^/@]+)/)) || (m = q.match(/[?&]q(?:uery)?=([^&]+)/)) || (m = q.match(/@(-?[\d.]+,-?[\d.]+)/))) q = decodeURIComponent(m[1].replace(/\+/g, ' ')); else return ''; }
@@ -343,12 +353,12 @@ const BUILD = {
   },
   image: i => { const src = i.file ? fileURL(i.file) : safeURL(i.url); return [h('div', { class: 'media', style: { aspectRatio: String(i.r || 1.33) } }, h('img', { src, alt: i.cap || i.name || 'Image', draggable: 'false' })), caption(i)]; },
   video: i => i.file ? [h('div', { class: 'media', style: { aspectRatio: String(i.r || 1.78) } }, h('video', { src: fileURL(i.file), controls: true, loop: !!i.loop, muted: !!i.auto, autoplay: !!i.auto, playsinline: '', preload: 'metadata', onloadedmetadata: e => { const r = e.target.videoWidth / e.target.videoHeight; if (r && Math.abs(r - (i.r || 0)) > .01) { i.r = r; e.target.parentNode.style.aspectRatio = r; save(); } } }), h('div', { class: 'shield' })), caption(i)]
-    : i.url ? [embedBox(embedFor(i.url)?.src, 16 / 9), h('div', { class: 'cap' }, ed(i.cap, v => i.cap = v, 'Video'))]
-      : urlForm(i, 'YouTube or Vimeo link', u => { const l = safeURL(u); if (!embedFor(l)) return toast('Paste a YouTube or Vimeo link, or use Upload for a file.'); i.url = l; commit(); }),
+    : i.url ? [embedBox(embedFor(i.url)?.src, embedFor(i.url)?.r ? 1 / embedFor(i.url).r : 0, embedFor(i.url)?.h), h('div', { class: 'cap' }, ed(i.cap, v => i.cap = v, 'Video'))]
+      : urlForm(i, 'YouTube, Vimeo or Instagram link', u => { const l = safeURL(u); if (!embedFor(l)) return toast('Paste a YouTube or Vimeo link, or use Upload for a file.'); i.url = l; fitCard(i); commit(); }),
   audio: i => i.file ? h('div', { class: 'pad' }, h('b', { style: { display: 'block', marginBottom: '8px', overflowWrap: 'anywhere' } }, i.name), h('audio', { class: 'nodrag', src: fileURL(i.file), controls: true, loop: !!i.loop, preload: 'metadata' }))
     : i.url ? [embedBox(embedFor(i.url)?.src, 0, embedFor(i.url)?.h || 166), h('div', { class: 'cap' }, ed(i.cap, v => i.cap = v, 'Audio'))]
       : urlForm(i, 'Spotify, SoundCloud or Apple Music link', u => { const l = safeURL(u); if (!embedFor(l)) return toast('That link can’t be played here. Use Upload for a file.'); i.url = l; commit(); }),
-  link: i => { if (!i.url) return urlForm(i, 'Paste a link', u => { u = safeURL(u); if (!u) return toast('That doesn’t look like a link.'); i.url = u; i.title ||= new URL(u).hostname.replace(/^www\./, ''); commit(); });
+  link: i => { if (!i.url) return urlForm(i, 'Paste a link', u => { u = safeURL(u); if (!u) return toast('That doesn’t look like a link.'); i.url = u; i.title ||= linkName(u); fitCard(i); commit(); });
     const e = i.embed !== false && embedFor(i.url), u = safeURL(i.url);
     return [e && embedBox(e.src, e.r ? 1 / e.r : 0, e.h), h('div', { class: 'pad' }, h('div', { class: 'frow' }, !e && h('span', { class: 'ext' }, new URL(u).hostname.replace(/^www\./, '')[0].toUpperCase()), h('div', { style: { flex: 1, minWidth: 0 } }, h('b', {}, ed(i.title, v => i.title = v, 'Title')), h('a', { class: 'nodrag', href: u, target: '_blank', rel: 'noopener noreferrer', style: { fontSize: '13px', overflowWrap: 'anywhere' } }, u.length > 70 ? u.slice(0, 70) + '…' : u))), (i.cap || sel.has(i.id)) && ed(i.cap, v => i.cap = v, 'Add a description'))]; },
   map: i => i.q ? [embedBox(mapSrc(i.q), 4 / 3), h('div', { class: 'cap' }, ed(i.cap, v => i.cap = v, 'Place name'))] : urlForm(i, 'Place name or Google Maps link', q => { if (!mapSrc(q)) return toast('Use the full Google Maps link, or type the place name.'); i.q = q; if (!/^http/.test(q)) i.cap = q; commit(); }),
@@ -460,13 +470,50 @@ function bounds(ids) { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; const add = r =
 function fit(ids, glide) { const b = bounds(ids); if (!b) { Object.assign(V(), { x: 40, y: 30, z: 1 }); return applyView(glide); } const r = vp.getBoundingClientRect(), pad = ids ? 60 : 50, bot = document.body.classList.contains('present') ? 70 : 100, v = V(); v.z = clamp(Math.min((r.width - pad * 2) / b.w, (r.height - pad - bot) / b.h), .1, ids ? 2.5 : 1.2); v.x = (r.width - b.w * v.z) / 2 - b.x * v.z; v.y = (r.height - bot + pad / 2 - b.h * v.z) / 2 - b.y * v.z; applyView(glide); save(); }
 function open(b, push = true) {
   if (!S.boards[b]) b = 'home'; document.activeElement?.blur?.(); cur = b; sel.clear(); S.recent = [b, ...S.recent.filter(x => x !== b)].slice(0, 12);
-  if (push) history.pushState({ b }, '', '#' + b); document.title = S.boards[b].name + ' · ' + APP; render(); if (!S.views[b]) fit(); applyView(); save();
+  useTab(); if (push) history.pushState({ b, tab }, '', '#' + b); else history.replaceState({ b, tab }, '', '#' + b); document.title = S.boards[b].name + ' · ' + APP; render(); if (!S.views[b]) fit(); applyView(); save();
 }
-window.onpopstate = () => open(location.hash.slice(1) || 'home', false);
+window.onpopstate = e => { const b = location.hash.slice(1) || 'home'; if (e.state?.tab && S.tabs.some(t => t.id === e.state.tab)) tab = e.state.tab; open(liveBoard(b) ? b : 'home', false); };
+
+/* ---------- tabs: each one is an open board, like documents in an image editor ---------- */
+let tab = null;                         // id of the tab this window is showing
+const liveBoard = b => b === 'home' || !!S.boards[b] && !!boardItem(b) && alive(boardItem(b));
+function useTab() {
+  S.tabs ||= []; let t = S.tabs.find(x => x.id === tab);
+  if (!t) { t = S.tabs.find(x => x.b === cur); if (!t) S.tabs.push(t = { id: uid(), b: cur }); tab = t.id; }
+  t.b = cur; S.tab = tab; S.tabs = S.tabs.filter(x => x.id === tab || liveBoard(x.b)); return t;
+}
+function openTab(b) { let t = S.tabs.find(x => x.b === b); if (!t) S.tabs.splice(S.tabs.findIndex(x => x.id === tab) + 1, 0, t = { id: uid(), b }); goTab(t.id); }
+function goTab(id) { const t = S.tabs.find(x => x.id === id); if (!t || id === tab) return; if (mode === 'draw') endDraw(); document.activeElement?.blur?.(); tab = id; open(t.b); }
+function closeTab(id) {
+  const n = S.tabs.findIndex(x => x.id === id); if (n < 0) return; if (id === tab && mode === 'draw') endDraw();
+  S.tabs.splice(n, 1); if (id !== tab) { save(); return drawTabs(); }
+  const t = S.tabs[n] || S.tabs[n - 1]; if (t) { tab = t.id; open(t.b); } else { tab = null; open('home'); }
+}
+function newTab() {                     // a new board, kept on Home, opened in its own tab
+  if (mode === 'draw') endDraw(); document.activeElement?.blur?.();
+  const box = i => [i.x, i.y, i.w || 200, i.h || (i.type === 'board' ? 130 : 320)], L = onBoard('home').filter(i => !i.col && !i.pinTo && i.type !== 'line').map(box);
+  let x = 40, y = 40; for (let n = 0; n < 600; n++) { x = 40 + n % 8 * 160; y = 40 + Math.floor(n / 8) * 160; if (!L.some(r => x < r[0] + r[2] + 15 && x + 145 > r[0] && y < r[1] + r[3] + 15 && y + 145 > r[1])) break; }
+  const names = new Set(Object.values(S.boards).map(b => b.name)); let k = 1; while (names.has('Untitled ' + k)) k++;
+  const i = make('board', x, y, { board: 'home' }); S.boards[i.ref].name = 'Untitled ' + k; commit(); openTab(i.ref);
+}
+function drawTabs() {
+  useTab(); const strip = $('#tabl'), left = strip?.scrollLeft || 0;
+  const list = h('div', { id: 'tabl' }, S.tabs.map(t => {
+    const name = S.boards[t.b].name, on = t.id === tab;
+    const e = h('div', { class: 'tab' + (on ? ' on' : ''), 'data-tab': t.id }, h('button', { class: 'tn', title: name + (t.b === 'home' ? '' : '. Double-click to rename'), 'aria-current': on ? 'page' : null, onclick: v => { if (v.detail >= 2 && t.b !== 'home') renameBoard(t.b); else goTab(t.id); } }, name), h('button', { class: 'tx_', 'aria-label': 'Close ' + name, title: 'Close tab', onclick: () => closeTab(t.id) }, '×'));
+    e.onauxclick = v => { if (v.button === 1) { v.preventDefault(); closeTab(t.id); } };
+    e.oncontextmenu = v => { v.preventDefault(); menu(v.clientX, v.clientY, [t.b !== 'home' && ['Rename', () => renameBoard(t.b)], ['Close tab', () => closeTab(t.id)], S.tabs.length > 1 && ['Close other tabs', () => { S.tabs = [t]; if (on) { save(); drawTabs(); } else goTab(t.id); }]]); };
+    e.onpointerdown = v => { if (v.button || v.pointerType === 'touch' || v.target.closest('.tx_')) return; const x0 = v.clientX; let moved = false; track(m => { if (!moved && Math.abs(m.clientX - x0) < 6) return; moved = true; const over = document.elementFromPoint(m.clientX, 20)?.closest?.('.tab'), a = S.tabs.findIndex(q => q.id === t.id), b = S.tabs.findIndex(q => q.id === over?.dataset.tab); if (b < 0 || a === b) return; const r = over.getBoundingClientRect(); if (b > a ? m.clientX < r.left + r.width / 2 : m.clientX > r.left + r.width / 2) return; S.tabs.splice(b, 0, S.tabs.splice(a, 1)[0]); drawTabs(); }, () => { if (moved) save(); }); };
+    return e;
+  }));
+  $('#tabs').replaceChildren(list, h('button', { 'aria-label': 'New tab', title: 'New board in a new tab (Alt+T)', onclick: newTab }, '+'), h('button', { class: 'dd', 'aria-label': 'Open a board in a tab', title: 'Open a board in a tab', onclick: () => boardPick('Open in a tab', openTab) }, '▾'));
+  list.scrollLeft = left; const a = list.querySelector('.on'); if (a) { if (a.offsetLeft - list.offsetLeft < left) list.scrollLeft = a.offsetLeft - list.offsetLeft; else if (a.offsetLeft - list.offsetLeft + a.offsetWidth > left + list.clientWidth) list.scrollLeft = a.offsetLeft - list.offsetLeft + a.offsetWidth - list.clientWidth; }
+}
 
 /* ---------- chrome ---------- */
 const btn = (icon, label, fn, cls = '') => h('button', { title: label, 'aria-label': label, class: cls, onclick: fn }, ic(icon));
 function chrome() {
+  drawTabs();
   const c = h('div', { id: 'crumb' }), p = path(cur), shown = p.length > 4 ? [p[0], ...p.slice(-2)] : p;
   shown.forEach((b, n) => { if (n) c.append(h('i', {}, '/')); c.append(h('button', { title: b === cur && b !== 'home' ? 'Rename' : S.boards[b].name, onclick: () => b === cur ? b !== 'home' && renameBoard(b) : open(b) }, S.boards[b].name)); });
   const un = all().filter(i => i.board === cur && i.unsorted && !i.deleted).length;
@@ -566,7 +613,7 @@ function dragCards(e, id, card) {
     const i = by(id), n = Date.now(), dbl = lastTap.id === id && n - lastTap.t < 400; lastTap = { id, t: dbl ? 0 : n };
     if (e.shiftKey) return pick(id, true); if (sel.size > 1) sel = new Set([id]); render();
     if (i.pinTo) return openPin(i); if (i.type === 'line') { if (dbl) lineText(i); return; }
-    const f = target.closest('[data-ed]') || (dbl && ['note', 'todo'].includes(i.type) && els.get(id).querySelector('[data-ed]')); if (dbl && !(i.type === 'board' && !target.closest('.tile'))) { if (i.type === 'board') return open(i.ref); if (i.type === 'image') return openImage(i); if (i.type === 'doc') return openDoc(i); }
+    const f = target.closest('[data-ed]') || (dbl && ['note', 'todo'].includes(i.type) && els.get(id).querySelector('[data-ed]')); if (dbl && !(i.type === 'board' && !target.closest('.tile'))) { if (i.type === 'board') return e.metaKey || e.ctrlKey ? openTab(i.ref) : open(i.ref); if (i.type === 'image') return openImage(i); if (i.type === 'doc') return openDoc(i); }
     if (f && !i.locked && (was || dbl || f.dataset.task || f.dataset.cell)) { const live = f.isConnected ? f : els.get(id).querySelector('[data-ed]'); if (live) activate(live, v.clientX, v.clientY); }
   });
 }
@@ -605,7 +652,7 @@ function inspect() {
     if (L.every(x => x.type === 'line')) { dots(INKS, i.color, c => each(l => l.color = c)); [1.5, 2.5, 5].forEach((w, n) => B(['Thin', 'Medium', 'Thick'][n], () => each(l => l.wt = w))); B(i.dash ? 'Solid' : 'Dashed', () => each(l => l.dash = !i.dash)); B('Start arrow', () => each(l => l.start = !i.start)); B('End arrow', () => each(l => l.end = i.end === false)); if (one) B('Label', () => lineText(i)); }
     else {
       if (one && i.type === 'board') dots(INKS.slice(1), S.boards[i.ref]?.color, c => { S.boards[i.ref].color = c; commit(); }); else if (L.some(x => ['note', 'todo', 'doc', 'column', 'table', 'link', 'file'].includes(x.type))) dots(TONES, i.tone || '', c => each(x => x.tone = c));
-      if (one) { if (i.type === 'board') B('Open', () => open(i.ref)); if (i.type === 'image') { B('Edit image', () => openImage(i)); } if (i.type === 'doc') { B('Open', () => openDoc(i)); B(i.preview === false ? 'Show preview' : 'Hide preview', () => { i.preview = i.preview === false; commit(); }); }
+      if (one) { if (i.type === 'board') { B('Open', () => open(i.ref)); B('Open in new tab', () => openTab(i.ref)); } if (i.type === 'image') { B('Edit image', () => openImage(i)); } if (i.type === 'doc') { B('Open', () => openDoc(i)); B(i.preview === false ? 'Show preview' : 'Hide preview', () => { i.preview = i.preview === false; commit(); }); }
         if ((i.type === 'video' || i.type === 'audio') && i.file) { B(i.loop ? 'Loop: on' : 'Loop: off', () => { i.loop = !i.loop; commit(); }); if (i.type === 'video') B(i.auto ? 'Autoplay: on' : 'Autoplay: off', () => { i.auto = !i.auto; commit(); }); }
         if (i.type === 'link' && i.url) { if (embedFor(i.url)) B(i.embed === false ? 'Show preview' : 'Hide preview', () => { i.embed = i.embed === false; commit(); }); B('Change link', () => { const u = safeURL(prompt('Link', i.url) || ''); if (u) { i.url = u; commit(); } }); } if (i.type === 'map' && i.q) B('Change place', () => { i.q = ''; commit(); });
         if (i.type === 'table') { B('+ Row', () => { i.cells.push(Array(i.cells[0].length).fill('')); commit(); }); B('+ Column', () => { i.cells.forEach(r => r.push('')); commit(); }); B('− Row', () => { if (i.cells.length > 1) i.cells.pop(); commit(); }); B('− Column', () => { if (i.cells[0].length > 1) i.cells.forEach(r => r.pop()); commit(); }); B('Header row', () => { i.head = !i.head; commit(); }); } }
@@ -636,7 +683,7 @@ function context(id, x, y) {
   if (!i) return menu(x, y, [['Paste', () => pasteText(), '⌘V'], ['Select all', selectAll, '⌘A'], ['New ' + NOTE, () => addTool('note', toW(x, y))], ['Fit board', () => fit(null, true)], '-', ['Save board as template', saveTpl]]);
   const Z = d => { ids.map(by).forEach((k, n) => k.z = d > 0 ? maxZ() + 1 : Math.min(...all().filter(q => q.board === cur).map(q => q.z || 0)) - 1); commit(); };
   menu(x, y, [['Copy', () => document.execCommand('copy'), '⌘C'], ['Cut', () => document.execCommand('cut'), '⌘X'], ['Duplicate', duplicate, '⌘D'], '-', ['Bring to front', () => Z(1), '⌘⇧↑'], ['Send to back', () => Z(-1), '⌘⇧↓'], [i.locked ? 'Unlock position' : 'Lock position', () => { const v = !i.locked; ids.forEach(k => by(k).locked = v); commit(); }], i.type !== 'line' && ['Move to board…', () => boardPick('Move to board', b => { ids.map(by).forEach((k, n) => { if (k.type !== 'line') { delete k.col; if (place(k, b)) { k.x = 40 + n * 30; k.y = 40 + n * 30; } } }); sel.clear(); commit(); })], i.type !== 'line' && ['Move to Unsorted', () => { ids.map(by).forEach(k => { delete k.col; k.unsorted = true; }); sel.clear(); commit(); }],
-    one && i.type === 'note' && ['Convert to document', () => { const t = plain(i.html).split('\n')[0].slice(0, 60); i.type = 'doc'; i.title = t || 'Untitled document'; delete i.sync; commit(); }], one && i.sync && ['Stop syncing', () => { delete i.sync; commit(); }], one && i.type === 'board' && ['Rename', () => renameBoard(i.ref)], one && i.type === 'board' && ['Create shortcut', () => { const a = make('board', i.x + 40, i.y + 40, { ref: i.ref, alias: true }); sel = new Set([a.id]); commit(); }], one && i.type === 'board' && !i.alias && [S.boards[i.ref].template ? 'Remove from templates' : 'Convert to template', () => { const b = S.boards[i.ref]; if (b.template) { S.templates = S.templates.filter(t => t.id !== b.template); delete b.template; } else b.template = addTpl(i.ref); commit(); }],
+    one && i.type === 'note' && ['Convert to document', () => { const t = plain(i.html).split('\n')[0].slice(0, 60); i.type = 'doc'; i.title = t || 'Untitled document'; delete i.sync; commit(); }], one && i.sync && ['Stop syncing', () => { delete i.sync; commit(); }], one && i.type === 'board' && ['Open in new tab', () => openTab(i.ref)], one && i.type === 'board' && ['Rename', () => renameBoard(i.ref)], one && i.type === 'board' && ['Create shortcut', () => { const a = make('board', i.x + 40, i.y + 40, { ref: i.ref, alias: true }); sel = new Set([a.id]); commit(); }], one && i.type === 'board' && !i.alias && [S.boards[i.ref].template ? 'Remove from templates' : 'Convert to template', () => { const b = S.boards[i.ref]; if (b.template) { S.templates = S.templates.filter(t => t.id !== b.template); delete b.template; } else b.template = addTpl(i.ref); commit(); }],
     one && (i.file || i.url) && i.type !== 'link' && i.file && ['Download', () => dl(fileURL(i.file), i.name || i.type)], '-', ['Move to trash', () => remove(ids), 'Del']]);
 }
 vp.addEventListener('contextmenu', e => { if (e.target.closest('[contenteditable],a')) return; e.preventDefault(); if (e.pointerType === 'touch' || document.body.classList.contains('present')) return; context(e.target.closest('[data-id]')?.dataset.id || e.target.closest('[data-line]')?.dataset.line, e.clientX, e.clientY); });
@@ -702,7 +749,7 @@ vp.addEventListener('drop', e => { e.preventDefault(); const c = dropCol; colMar
 async function addText(t, p) {
   t = (t || '').trim(); if (!t) return; p ||= centre(); let i; const u = /^https?:\/\/\S+$/i.test(t) && safeURL(t);
   if (u && /\.(png|jpe?g|gif|webp|avif|svg)(\?|$)/i.test(u)) { const m = new Image(); m.src = u; try { await m.decode(); i = make('image', p.x, p.y, { url: u, r: m.naturalWidth / m.naturalHeight || 1.33 }); } catch { } }
-  if (!i && u) { const e = embedFor(u); i = e && /youtube|vimeo/.test(e.src) ? make('video', p.x, p.y, { url: u }) : e && /spotify|soundcloud|music\.apple/.test(e.src) ? make('audio', p.x, p.y, { url: u }) : /google\.[a-z.]+\/maps/.test(u) && mapSrc(u) ? make('map', p.x, p.y, { q: u }) : make('link', p.x, p.y, { url: u, title: new URL(u).hostname.replace(/^www\./, '') }); }
+  if (!i && u) { const e = embedFor(u); i = e && /youtube|vimeo/.test(e.src) ? make('video', p.x, p.y, { url: u, ...(e.r > 1 && { w: 300 }) }) : e && /spotify|soundcloud|music\.apple/.test(e.src) ? make('audio', p.x, p.y, { url: u }) : /google\.[a-z.]+\/maps/.test(u) && mapSrc(u) ? make('map', p.x, p.y, { q: u }) : make('link', p.x, p.y, { url: u, title: linkName(u), w: e?.w || W.link }); }
   i ||= make('note', p.x, p.y, { html: t.split('\n').map(l => `<div>${esc(l) || '<br>'}</div>`).join('') }); sel = new Set([i.id]); commit();
 }
 let clip = null; const typing = e => e.target.closest?.('input,textarea,select,[contenteditable],dialog') || document.querySelector('dialog[open]');
@@ -719,6 +766,7 @@ addEventListener('keydown', e => {
   if (document.body.classList.contains('present')) { if (k === 'escape') endPresent(); return; }
   const go = f => { e.preventDefault(); f(); };
   if (mode === 'draw') { if (k === 'escape' || k === 'enter') return go(endDraw); if (k === 'e' || k === 'd') { pen.er = k === 'e'; return inspect(); } if ('1234'.includes(k)) { pen.s = [2, 4, 8, 16][k - 1]; return inspect(); } if (m && k === 'z') return go(() => strokes.pop()?.el.remove()); }
+  if (e.altKey && !m) { const d = e.code.match(/^Digit([1-9])$/); if (e.code === 'KeyT') return go(newTab); if (e.code === 'KeyW') return go(() => closeTab(tab)); if (d) return go(() => S.tabs[d[1] - 1] && goTab(S.tabs[d[1] - 1].id)); }
   if (e.code === 'Space') { if (e.target.closest?.('button')) return; e.preventDefault(); space = true; vp.style.cursor = 'grab'; return; }
   if (m && e.shiftKey && k === 'd') return go(theme); if (m && e.shiftKey && (k === 'arrowup' || k === 'arrowdown') && sel.size) return go(() => { const z = k === 'arrowup' ? maxZ() + 1 : Math.min(...onBoard(cur).map(i => i.z || 0)) - 1; [...sel].forEach(s => by(s).z = z); commit(); });
   if (m) { if (k === 'z') go(() => e.shiftKey ? step(redo, undo) : step(undo, redo)); else if (k === 'y') go(() => step(redo, undo)); else if (k === 'a') go(selectAll); else if (k === 'd') go(duplicate); else if (k === '[') go(() => history.back()); else if (k === ']') go(() => history.forward()); else if (k === 'u') go(() => { const p = path(cur); if (p.length > 1) open(p.at(-2)); }); else if (k === '0') go(() => zoomAt(1)); else if (k === '=' || k === '+') go(() => zoomAt(V().z * 1.2)); else if (k === '-') go(() => zoomAt(V().z / 1.2)); else if (k === 'enter' && sel.size === 1) go(() => { const i = by([...sel][0]); if (['note', 'board', 'column', 'todo'].includes(i.type)) addTool(i.type, i.type === 'note' || i.type === 'todo' ? { x: i.x, y: i.y + els.get(i.id).offsetHeight + 16 } : { x: i.x + i.w + 20, y: i.y }); }); return; }
@@ -728,7 +776,7 @@ addEventListener('keydown', e => {
   const a = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k]; if (a && sel.size) go(() => { const s = e.shiftKey ? 10 : 1; chosen().forEach(i => { i.x += a[0] * s; i.y += a[1] * s; }); commit(); });
 });
 addEventListener('keyup', e => { if (e.code === 'Space') { space = false; if (mode !== 'draw') vp.style.cursor = ''; } }); addEventListener('blur', () => { space = false; });
-function keysBox() { const d = dlg('Keyboard shortcuts'); d.append(h('div', { class: 'keys' }, ['New ' + NOTE, 'Double-click empty space', 'Another of the same', '⌘ Enter', 'Edit or open', 'Enter', 'Pan', 'Hold Space and drag, or scroll', 'Zoom', '⌘ scroll, or pinch', 'Fit board', 'Z', 'Search', '⌘ F', 'Duplicate', '⌘ D, or Alt-drag', 'Undo / redo', '⌘ Z / ⌘ ⇧ Z', 'Nudge', 'Arrows (⇧ for more)', 'Bring forward / send back', '⌘ ⇧ ↑ / ↓', 'Draw', '⇧ D, Esc to finish', 'Parent board', '⌘ U', 'Dark mode', '⌘ ⇧ D', 'While writing', '⌘ B, I, U, K, J (highlight)', 'Start of a line', '#  ##  -  1.  >'].map((t, n) => h(n % 2 ? 'kbd' : 'span', {}, t))), h('p', { style: { color: 'var(--soft)' } }, 'On Windows use Ctrl instead of ⌘.')); }
+function keysBox() { const d = dlg('Keyboard shortcuts'); d.append(h('div', { class: 'keys' }, ['New ' + NOTE, 'Double-click empty space', 'Another of the same', '⌘ Enter', 'Edit or open', 'Enter', 'Pan', 'Hold Space and drag, or scroll', 'Zoom', '⌘ scroll, or pinch', 'Fit board', 'Z', 'Search', '⌘ F', 'Duplicate', '⌘ D, or Alt-drag', 'Undo / redo', '⌘ Z / ⌘ ⇧ Z', 'Nudge', 'Arrows (⇧ for more)', 'Bring forward / send back', '⌘ ⇧ ↑ / ↓', 'Draw', '⇧ D, Esc to finish', 'Parent board', '⌘ U', 'New tab / close tab', 'Alt T / Alt W', 'Go to tab 1 to 9', 'Alt 1 … 9', 'Dark mode', '⌘ ⇧ D', 'While writing', '⌘ B, I, U, K, J (highlight)', 'Start of a line', '#  ##  -  1.  >'].map((t, n) => h(n % 2 ? 'kbd' : 'span', {}, t))), h('p', { style: { color: 'var(--soft)' } }, 'On Windows use Ctrl instead of ⌘.')); }
 
 /* ---------- unsorted, search, trash, templates ---------- */
 function drawTray() {
@@ -829,7 +877,9 @@ async function start() {
   await openDB(); S = await rq(store('kv').get('state')); if (!S) seed();
   for (const i of all()) if (i.deleted && Date.now() - i.deleted > 90 * 864e5) purge(i);
   const used = await loadFiles(); for (const k of await rq(store('files').getAllKeys())) if (!used.has(k) && Date.now() - parseInt(k.slice(0, -6), 36) > 864e5) store('files', 'readwrite').delete(k);
-  document.documentElement.dataset.theme = S.dark ? 'dark' : 'light'; snap = core(); buildDock(); cur = 'home'; open(location.hash.slice(1) || 'home', false); await flush();
+  document.documentElement.dataset.theme = S.dark ? 'dark' : 'light'; snap = core(); buildDock(); cur = 'home';
+  S.tabs = (S.tabs || []).filter(t => liveBoard(t.b)); const want = location.hash.slice(1), last = S.tabs.find(t => t.id === S.tab), hit = want && liveBoard(want) ? (last?.b === want ? last : S.tabs.find(t => t.b === want)) || { id: uid(), b: want } : last || S.tabs[0];
+  if (hit && !S.tabs.includes(hit)) S.tabs.push(hit); tab = hit?.id || null; open(hit?.b || 'home', false); await flush();
   if (chan) chan.onmessage = async () => { if (act || document.activeElement?.isContentEditable || document.querySelector('dialog[open]')) return; S = await rq(store('kv').get('state')); await loadFiles(); snap = core(); if (!S.boards[cur]) cur = 'home'; render(); };
   setInterval(remind, 20000); remind(); addEventListener('visibilitychange', () => { if (document.hidden) flush(); }); if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
 }
