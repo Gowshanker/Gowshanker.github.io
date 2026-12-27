@@ -279,6 +279,7 @@ async function pinInfo(id) {
   const r = await fetch('https://widgets.pinterest.com/v3/pidgets/pins/info/?pin_ids=' + id), d = (await r.json()).data?.[0], im = d?.images?.['564x'] || Object.values(d?.images || {})[0]; if (!im) return null;
   return { img: im.url, r: im.width / im.height, title: d.rich_metadata?.title || d.description?.trim() };
 }
+const unescape_ = t => { const a = document.createElement('textarea'); a.innerHTML = t; return a.value.replace(/\s+/g, ' ').trim(); };   // turns &amp; back into &
 const busy = new Set();
 async function preview(i) {
   if (i.type !== 'link' || !i.url || i.pv || busy.has(i.id)) return; let e = embedFor(i.url); if (e && !e.pin) return; busy.add(i.id); const url = i.url; let got = null, retry = false;
@@ -292,7 +293,7 @@ async function preview(i) {
   } catch { retry = !navigator.onLine; }
   busy.delete(i.id); const k = S.items[i.id]; if (!k || k.url !== url || retry) return;
   const same = core() === snap; k.pv = got?.img ? 'pic' : 'none'; if (got?.img && safeURL(got.img)) { k.img = safeURL(got.img); k.r = clamp(got.r || 1.6, .3, 4); }
-  if (got?.title && !/^\d+$/.test(got.title) && (!k.title || k.title === linkName(url))) k.title = got.title.replace(/\s+/g, ' ').slice(0, 90); if (same) snap = core(); save(); render();
+  if (got?.title && !/^\d+$/.test(got.title) && (!k.title || k.title === linkName(url))) k.title = unescape_(got.title).slice(0, 90); if (same) snap = core(); save(); render();
 }
 function previews() { onBoard(cur).filter(i => i.type === 'link' && !i.pv).slice(0, 12).forEach(preview); }
 function mapSrc(q) {
