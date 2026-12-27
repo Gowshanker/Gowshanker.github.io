@@ -441,7 +441,52 @@ function rect(id) {
 }
 const mid = r => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 function edge(r, to) { const c = mid(r), dx = to.x - c.x, dy = to.y - c.y; if (!dx && !dy) return c; const k = Math.min((r.w / 2 + 6) / Math.abs(dx || 1e-9), (r.h / 2 + 6) / Math.abs(dy || 1e-9)); return k > 1 ? c : { x: c.x + dx * k, y: c.y + dy * k }; }
+/* Lines go round the cards in between: shortest path over a grid of lanes, preferring few turns and some breathing space. */
+const routes = new Map();
+const cuts = (a, b, r, g) => { let t0 = 0, t1 = 1; const dx = b.x - a.x, dy = b.y - a.y; for (const [p, q] of [[-dx, a.x - r.x + g], [dx, r.x + r.w + g - a.x], [-dy, a.y - r.y + g], [dy, r.y + r.h + g - a.y]]) { if (!p) { if (q <= 0) return false; } else { const t = q / p; if (p < 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t); if (t0 >= t1) return false; } } return true; };
+function obstacles(l, a, b) {
+  const ends = [l.a.id, l.b.id].filter(Boolean), boxes = new Set(ends.map(id => by(id)?.col).filter(Boolean)), out = [], x0 = Math.min(a.x, b.x) - 400, x1 = Math.max(a.x, b.x) + 400, y0 = Math.min(a.y, b.y) - 400, y1 = Math.max(a.y, b.y) + 400;
+  for (const id of els.keys()) {
+    const i = by(id); if (!i || ends.includes(id) || boxes.has(id) || i.pinTo || i.type === 'drawing' || i.col && !boxes.has(i.col)) continue;
+    const r = rect(id); if (!r || r.x > x1 || r.x + r.w < x0 || r.y > y1 || r.y + r.h < y0) continue;
+    if ([!l.a.id && a, !l.b.id && b].some(p => p && p.x > r.x - 10 && p.x < r.x + r.w + 10 && p.y > r.y - 10 && p.y < r.y + r.h + 10)) continue;   // a loose end resting on a card
+    out.push(r);
+  }
+  const d = r => Math.abs(r.x + r.w / 2 - (a.x + b.x) / 2) + Math.abs(r.y + r.h / 2 - (a.y + b.y) / 2); return out.length > 40 ? out.sort((p, q) => d(p) - d(q)).slice(0, 40) : out;
+}
+function route(A, B, obs, M) {
+  const dot = r => !r.w && !r.h, solid = [...obs, ...[A, B].filter(r => !dot(r))], X = new Set(), Y = new Set(), wide = M + 14;
+  for (const r of solid) { for (const g of [M, wide]) { X.add(r.x - g); X.add(r.x + r.w + g); Y.add(r.y - g); Y.add(r.y + r.h + g); } } for (const r of [A, B]) { X.add(r.x + r.w / 2); Y.add(r.y + r.h / 2); }
+  const xs = [...X].sort((p, q) => p - q), ys = [...Y].sort((p, q) => p - q), nx = xs.length, ny = ys.length, N = nx * ny, wh = new Uint8Array(N), wv = new Uint8Array(N), inn = new Uint8Array(N);
+  for (const [g, val] of [[wide, 1], [M, 2]]) for (const r of solid) {
+    const lx = r.x - g + .01, hx = r.x + r.w + g - .01, ly = r.y - g + .01, hy = r.y + r.h + g - .01;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i, iy = ys[j] > ly && ys[j] < hy, ix = xs[i] > lx && xs[i] < hx; if (iy && i + 1 < nx && xs[i] < hx && xs[i + 1] > lx && wh[k] < val) wh[k] = val; if (ix && j + 1 < ny && ys[j] < hy && ys[j + 1] > ly && wv[k] < val) wv[k] = val; if (val === 2 && ix && iy) inn[k] = 1; }
+  }
+  const ports = (r, enter) => { const out = [], add = (i, j, d, c) => { const k = j * nx + i; if (i >= 0 && j >= 0 && !inn[k]) out.push([k * 4 + (enter ? (d + 2) % 4 : d), c]); }; if (dot(r)) { const i = xs.indexOf(r.x), j = ys.indexOf(r.y); for (let d = 0; d < 4; d++) add(i, j, d, 0); return out; }
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2, iw = Math.min(r.w / 3, 24), ih = Math.min(r.h / 3, 24);
+    ys.forEach((y, j) => { if (y >= r.y + ih && y <= r.y + r.h - ih) { const c = Math.abs(y - cy) * .4; add(xs.indexOf(r.x + r.w + M), j, 0, c); add(xs.indexOf(r.x - M), j, 2, c); } }); xs.forEach((x, i) => { if (x >= r.x + iw && x <= r.x + r.w - iw) { const c = Math.abs(x - cx) * .4; add(i, ys.indexOf(r.y + r.h + M), 1, c); add(i, ys.indexOf(r.y - M), 3, c); } }); return out; };
+  const goal = new Map(ports(B, true)), dist = new Float64Array(N * 4).fill(Infinity), prev = new Int32Array(N * 4).fill(-1), H = [], push = (c, s) => { let k = H.length; H.push([c, s]); while (k) { const q = k - 1 >> 1; if (H[q][0] <= H[k][0]) break; [H[q], H[k]] = [H[k], H[q]]; k = q; } }, pop = () => { const t = H[0], z = H.pop(); if (H.length) { H[0] = z; for (let k = 0; ;) { let c = 2 * k + 1; if (c >= H.length) break; if (c + 1 < H.length && H[c + 1][0] < H[c][0]) c++; if (H[k][0] <= H[c][0]) break; [H[k], H[c]] = [H[c], H[k]]; k = c; } } return t; };
+  for (const [s, c] of ports(A)) if (c < dist[s]) { dist[s] = c; push(c, s); } let best = Infinity, last = -1;
+  while (H.length) {
+    const [c, s] = pop(); if (c >= best) break; if (c > dist[s]) continue; const e = goal.get(s); if (e != null && c + e < best) { best = c + e; last = s; }
+    const d = s & 3, k = s >> 2, i = k % nx, j = (k - i) / nx;
+    for (const t of [0, 1, 3]) { const D = (d + t) % 4, I = i + (D === 0) - (D === 2), J = j + (D === 1) - (D === 3); if (I < 0 || J < 0 || I >= nx || J >= ny) continue; const w = D === 0 ? wh[k] : D === 2 ? wh[k - 1] : D === 1 ? wv[k] : wv[k - nx]; if (w === 2) continue; const n = c + Math.abs(xs[I] - xs[i] + ys[J] - ys[j]) * (w ? 1.35 : 1) + (t ? 45 : 0), q = (J * nx + I) * 4 + D; if (n < dist[q]) { dist[q] = n; prev[q] = s; push(n, q); } }
+  }
+  if (last < 0) return null; const pts = []; for (let s = last; s >= 0; s = prev[s]) { const k = s >> 2; pts.unshift({ x: xs[k % nx], y: ys[Math.floor(k / nx)], d: s & 3 }); }
+  const ext = (p, d, r, sign) => { if (dot(r)) return { x: r.x, y: r.y }; const g = sign * (M - 5); return { x: p.x + (d === 0 ? g : d === 2 ? -g : 0), y: p.y + (d === 1 ? g : d === 3 ? -g : 0) }; };
+  const full = [ext(pts[0], pts[0].d, A, -1), ...pts, ext(pts.at(-1), pts.at(-1).d, B, 1)].filter((p, n, L) => !n || Math.hypot(p.x - L[n - 1].x, p.y - L[n - 1].y) > .5);
+  return full.filter((p, n, L) => !n || n === L.length - 1 || Math.abs((L[n + 1].x - p.x) * (p.y - L[n - 1].y) - (L[n + 1].y - p.y) * (p.x - L[n - 1].x)) > .5);
+}
+function smooth(P) { let d = `M${P[0].x} ${P[0].y}`; for (let n = 1; n < P.length - 1; n++) { const p = P[n], u = P[n - 1], v = P[n + 1], lu = Math.hypot(p.x - u.x, p.y - u.y), lv = Math.hypot(p.x - v.x, p.y - v.y), r = Math.min(30, lu / (n === 1 ? 1.15 : 2), lv / (n === P.length - 2 ? 1.6 : 2)); d += `L${p.x + (u.x - p.x) * r / lu} ${p.y + (u.y - p.y) * r / lu}Q${p.x} ${p.y} ${p.x + (v.x - p.x) * r / lv} ${p.y + (v.y - p.y) * r / lv}`; } return d + `L${P.at(-1).x} ${P.at(-1).y}`; }
+function halfway(P) { let t = 0; for (let n = 1; n < P.length; n++) t += Math.hypot(P[n].x - P[n - 1].x, P[n].y - P[n - 1].y); t /= 2; for (let n = 1; n < P.length; n++) { const s = Math.hypot(P[n].x - P[n - 1].x, P[n].y - P[n - 1].y); if (t <= s) { const k = t / (s || 1); return { x: P[n - 1].x + (P[n].x - P[n - 1].x) * k, y: P[n - 1].y + (P[n].y - P[n - 1].y) * k }; } t -= s; } return P[0]; }
 function geo(l) {
+  const g = straight(l); if (!g || l.bx || l.by || l.direct) return g;
+  const obs = obstacles(l, g.a, g.b); if (!obs.some(r => cuts(g.a, g.b, r, 3))) return g;
+  const A = l.a.id ? rect(l.a.id) : { ...l.a, w: 0, h: 0 }, B = l.b.id ? rect(l.b.id) : { ...l.b, w: 0, h: 0 }, key = [A, B, ...obs].map(r => `${r.x},${r.y},${r.w},${r.h}`).join('|');
+  let P = routes.get(key); if (P === undefined) { P = route(A, B, obs, 9) || route(A, B, obs, 6); if (routes.size > 400) routes.clear(); routes.set(key, P); }
+  return P ? { a: P[0], b: P.at(-1), c: P[1], ca: P[1], cb: P.at(-2), m: halfway(P), d: smooth(P), pts: P } : g;
+}
+function straight(l) {
   const ra = l.a.id && rect(l.a.id), rb = l.b.id && rect(l.b.id); if (l.a.id && !ra || l.b.id && !rb) return null;
   let a = ra ? mid(ra) : l.a, b = rb ? mid(rb) : l.b; const bx = l.bx || 0, by_ = l.by || 0, c = { x: (a.x + b.x) / 2 + 2 * bx, y: (a.y + b.y) / 2 + 2 * by_ };
   if (ra) a = edge(ra, bx || by_ ? c : b); if (rb) b = edge(rb, bx || by_ ? c : ra ? mid(ra) : a);
@@ -452,9 +497,9 @@ function drawLines() {
   for (const i of all()) if (i.pinTo && els.has(i.id)) { const r = rect(i.pinTo), e = els.get(i.id); if (r) { e.style.left = r.x + r.w - 14 + 'px'; e.style.top = r.y - 18 + 'px'; e.style.zIndex = 5500; } }
   const head = (p, f, w, c) => { const t = Math.atan2(p.y - f.y, p.x - f.x), s = 7 + w * 2.2; return svg('path', { d: `M${p.x} ${p.y}L${p.x - s * Math.cos(t - .45)} ${p.y - s * Math.sin(t - .45)}M${p.x} ${p.y}L${p.x - s * Math.cos(t + .45)} ${p.y - s * Math.sin(t + .45)}`, stroke: c, 'stroke-width': w, 'stroke-linecap': 'round', fill: 'none' }); };
   for (const l of onBoard(cur)) if (l.type === 'line') {
-    const g = geo(l); if (!g) continue; const d = `M${g.a.x} ${g.a.y}Q${g.c.x} ${g.c.y} ${g.b.x} ${g.b.y}`, c = color(l.color) || 'currentColor', w = l.wt || 2.5, G = svg('g', { 'data-line': l.id, class: sel.has(l.id) ? 'on' : '' });
+    const g = geo(l); if (!g) continue; const d = g.d || `M${g.a.x} ${g.a.y}Q${g.c.x} ${g.c.y} ${g.b.x} ${g.b.y}`, c = color(l.color) || 'currentColor', w = l.wt || 2.5, G = svg('g', { 'data-line': l.id, class: sel.has(l.id) ? 'on' : '' });
     G.append(svg('path', { d, fill: 'none', stroke: c, 'stroke-width': w, 'stroke-linecap': 'round', 'stroke-dasharray': l.dash ? `${w * 3} ${w * 3}` : null }), svg('path', { d, class: 'hit' }));
-    if (l.end !== false) G.append(head(g.b, g.c.x === g.b.x && g.c.y === g.b.y ? g.a : g.c, w, c)); if (l.start) G.append(head(g.a, g.c, w, c));
+    if (l.end !== false) G.append(head(g.b, g.cb || (g.c.x === g.b.x && g.c.y === g.b.y ? g.a : g.c), w, c)); if (l.start) G.append(head(g.a, g.c, w, c));
     if (l.text) { const t = svg('text', { x: g.m.x, y: g.m.y - 9 }); t.textContent = l.text; G.append(t); }
     if (sel.has(l.id) && !l.locked) for (const k of ['a', 'm', 'b']) G.append(svg('circle', { cx: g[k].x, cy: g[k].y, r: 7, class: 'han', 'data-h': k }));
     linesEl.append(G);
@@ -466,7 +511,7 @@ const V = () => S.views[cur] ||= { x: 40, y: 30, z: 1 };
 function applyView(glide) { const v = V(); world.classList.toggle('glide', !!glide); world.style.transform = `translate(${v.x}px,${v.y}px) scale(${v.z})`; const g = 24 * v.z * (v.z < .5 ? 2 : 1); vp.style.backgroundSize = g + 'px ' + g + 'px'; vp.style.backgroundPosition = `${v.x}px ${v.y}px`; const z = $('#zv'); if (z) z.textContent = Math.round(v.z * 100) + '%'; }
 const toW = (cx, cy) => { const r = vp.getBoundingClientRect(), v = V(); return { x: (cx - r.left - v.x) / v.z, y: (cy - r.top - v.y) / v.z }; };
 function zoomAt(z, cx, cy) { const v = V(), r = vp.getBoundingClientRect(); cx ??= r.left + r.width / 2; cy ??= r.top + r.height / 2; const p = toW(cx, cy); v.z = clamp(z, .1, 4); v.x = cx - r.left - p.x * v.z; v.y = cy - r.top - p.y * v.z; applyView(); save(); }
-function bounds(ids) { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; const add = r => { if (r) { a = Math.min(a, r.x); b = Math.min(b, r.y); c = Math.max(c, r.x + r.w); d = Math.max(d, r.y + r.h); } }; for (const i of onBoard(cur)) if (!ids || ids.includes(i.id)) { if (i.type === 'line') { const g = geo(i); if (g) [g.a, g.b, g.m].forEach(p => add({ ...p, w: 0, h: 0 })); } else add(rect(i.id)); } return a > c ? null : { x: a, y: b, w: c - a, h: d - b }; }
+function bounds(ids) { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; const add = r => { if (r) { a = Math.min(a, r.x); b = Math.min(b, r.y); c = Math.max(c, r.x + r.w); d = Math.max(d, r.y + r.h); } }; for (const i of onBoard(cur)) if (!ids || ids.includes(i.id)) { if (i.type === 'line') { const g = geo(i); if (g) (g.pts || [g.a, g.b, g.m]).forEach(p => add({ ...p, w: 0, h: 0 })); } else add(rect(i.id)); } return a > c ? null : { x: a, y: b, w: c - a, h: d - b }; }
 function fit(ids, glide) { const b = bounds(ids); if (!b) { Object.assign(V(), { x: 40, y: 30, z: 1 }); return applyView(glide); } const r = vp.getBoundingClientRect(), pad = ids ? 60 : 50, bot = document.body.classList.contains('present') ? 70 : 100, v = V(); v.z = clamp(Math.min((r.width - pad * 2) / b.w, (r.height - pad - bot) / b.h), .1, ids ? 2.5 : 1.2); v.x = (r.width - b.w * v.z) / 2 - b.x * v.z; v.y = (r.height - bot + pad / 2 - b.h * v.z) / 2 - b.y * v.z; applyView(glide); save(); }
 function open(b, push = true) {
   if (!S.boards[b]) b = 'home'; document.activeElement?.blur?.(); cur = b; sel.clear(); S.recent = [b, ...S.recent.filter(x => x !== b)].slice(0, 12);
@@ -641,6 +686,7 @@ function penDown(e) {
 }
 
 /* ---------- selection bar ---------- */
+const l_free = l => !l.bx && !l.by;
 const keep = e => e.preventDefault();
 function inspect() {
   const a = document.activeElement, out = [], B = (t, fn, title) => out.push(h('button', { onpointerdown: keep, onclick: fn, title: title || t }, t));
@@ -649,7 +695,7 @@ function inspect() {
   else if (a?.isContentEditable && a._ed?.rich && !a.closest('dialog')) out.push(...fmtBar());
   else if (sel.size && !document.body.classList.contains('present')) {
     const L = [...sel].map(by).filter(Boolean), i = L[0], one = L.length === 1; if (!i) { insp.hidden = true; return; } const each = f => { L.forEach(f); commit(); };
-    if (L.every(x => x.type === 'line')) { dots(INKS, i.color, c => each(l => l.color = c)); [1.5, 2.5, 5].forEach((w, n) => B(['Thin', 'Medium', 'Thick'][n], () => each(l => l.wt = w))); B(i.dash ? 'Solid' : 'Dashed', () => each(l => l.dash = !i.dash)); B('Start arrow', () => each(l => l.start = !i.start)); B('End arrow', () => each(l => l.end = i.end === false)); if (one) B('Label', () => lineText(i)); }
+    if (L.every(x => x.type === 'line')) { dots(INKS, i.color, c => each(l => l.color = c)); [1.5, 2.5, 5].forEach((w, n) => B(['Thin', 'Medium', 'Thick'][n], () => each(l => l.wt = w))); B(i.dash ? 'Solid' : 'Dashed', () => each(l => l.dash = !i.dash)); B('Start arrow', () => each(l => l.start = !i.start)); B('End arrow', () => each(l => l.end = i.end === false)); if (l_free(i)) B(i.direct ? 'Go around cards' : 'Straight', () => each(l => { l.direct = !i.direct; l.bx = l.by = 0; })); else B('Reset curve', () => each(l => { l.bx = l.by = 0; })); if (one) B('Label', () => lineText(i)); }
     else {
       if (one && i.type === 'board') dots(INKS.slice(1), S.boards[i.ref]?.color, c => { S.boards[i.ref].color = c; commit(); }); else if (L.some(x => ['note', 'todo', 'doc', 'column', 'table', 'link', 'file'].includes(x.type))) dots(TONES, i.tone || '', c => each(x => x.tone = c));
       if (one) { if (i.type === 'board') { B('Open', () => open(i.ref)); B('Open in new tab', () => openTab(i.ref)); } if (i.type === 'image') { B('Edit image', () => openImage(i)); } if (i.type === 'doc') { B('Open', () => openDoc(i)); B(i.preview === false ? 'Show preview' : 'Hide preview', () => { i.preview = i.preview === false; commit(); }); }
