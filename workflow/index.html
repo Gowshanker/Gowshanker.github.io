@@ -84,7 +84,7 @@ a{color:var(--brand)}
 .media{display:block;width:100%;border-radius:10px;overflow:hidden;position:relative;background:var(--tint)}
 .media img,.media video{display:block;width:100%;height:100%;object-fit:cover;-webkit-user-drag:none}
 .media iframe{display:block;width:100%;height:100%;border:0;background:var(--tint)}
-.shield{position:absolute;inset:0}.card.sel .shield{display:none}
+.shield{position:absolute;inset:0}.card.sel.live .shield,.present .shield{display:none}.acting iframe{pointer-events:none!important}
 .cap{padding:8px 12px;font-size:14px}
 .card audio{width:100%;display:block}
 .frow{display:flex;gap:11px;align-items:center}.ext{background:var(--brand);color:var(--on);border-radius:7px;font-size:11px;font-weight:700;padding:11px 5px;min-width:42px;text-align:center}
@@ -141,6 +141,6 @@ dialog.wide{width:min(980px,96vw)}
 <aside id="tray" aria-label="Unsorted" hidden></aside>
 <div id="pbar" hidden></div>
 <input type="file" id="pick" multiple hidden>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
